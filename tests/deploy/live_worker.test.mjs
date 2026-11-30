@@ -162,6 +162,37 @@ test("runLive: ACTIVE でなくなったら最後に取り直して ended、ENDE
   assert.equal(await store.get("events/100.json"), null);
 });
 
+test("runLive: 終わった部門が ACTIVE に戻ったら (ブラケットの開始し直しなど) ended を外す", async () => {
+  const { tours, ev } = fixture();
+  const store = memStore();
+  await runLive({ gql: fakeGql(tours, ev), store, now: NOW });
+  const off = fixture({ state: "CREATED", updatedAt: NOW + 100 });
+  await runLive({ gql: fakeGql(off.tours, off.ev), store, now: NOW + 120 });
+  assert.equal((await store.get("index.json")).events[0].ended, true);
+  // updatedAt が変わって戻った
+  const back = fixture({ state: "ACTIVE", updatedAt: NOW + 200 });
+  await runLive({ gql: fakeGql(back.tours, back.ev), store, now: NOW + 240 });
+  assert.equal((await store.get("index.json")).events[0].ended, false);
+  assert.equal((await store.get("events/100.json")).ended_at, undefined);
+  assert.equal((await store.get("_state.json")).events["100"].ended_at, undefined);
+  // その後ふつうに終わる
+  const done = fixture({ state: "COMPLETED", updatedAt: NOW + 300 });
+  await runLive({ gql: fakeGql(done.tours, done.ev), store, now: NOW + 360 });
+  assert.equal((await store.get("index.json")).events[0].ended, true);
+});
+
+test("runLive: 終わった部門が updatedAt の変わらないまま ACTIVE に戻っても ended を外す", async () => {
+  const { tours, ev } = fixture();
+  const store = memStore();
+  await runLive({ gql: fakeGql(tours, ev), store, now: NOW });
+  const off = fixture({ state: "CREATED" });
+  await runLive({ gql: fakeGql(off.tours, off.ev), store, now: NOW + 120 });
+  assert.equal((await store.get("index.json")).events[0].ended, true);
+  await runLive({ gql: fakeGql(tours, ev), store, now: NOW + 240 });
+  assert.equal((await store.get("index.json")).events[0].ended, false);
+  assert.equal((await store.get("events/100.json")).ended_at, undefined);
+});
+
 test("runLive: 動きの無い ACTIVE (閉じ忘れ) は載せない・STALE_RECHECK_SEC の間は取り直さない", async () => {
   const { tours, ev } = fixture({ updatedAt: NOW - STALE_SEC - 10 });
   for (const s of ev.sets) s.updatedAt = NOW - STALE_SEC - 10;
