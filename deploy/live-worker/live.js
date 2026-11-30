@@ -617,7 +617,8 @@ export async function runLive({ gql, store, countryCode = "JP", now = Math.floor
   work.sort((a, b) => (a.p ? 1 : 0) - (b.p ? 1 : 0) || (b.ending ? 1 : 0) - (a.ending ? 1 : 0) || (a.p?.refreshed_at || 0) - (b.p?.refreshed_at || 0));
   for (const w of work) {
     const { key, ev, t, p, ending } = w;
-    const unchanged = p && p.updated_at === ev.updatedAt && now - (p.refreshed_at || 0) < REFRESH_MAX_AGE_SEC;
+    // 終わったと出した部門が ACTIVE に戻った (ブラケットの開始し直しなど) ときは、updatedAt が同じでも取り直して ended を外す
+    const unchanged = p && !p.ended_at && p.updated_at === ev.updatedAt && now - (p.refreshed_at || 0) < REFRESH_MAX_AGE_SEC;
     if (unchanged && !ending) { next[key] = p; continue; }
     // 最初の取得が途中のもの (pending/) があれば続きから。終わった部門 (ending) は続けない
     let doc = (p && (await store.get(`events/${key}.json`))) || (!p && !ending && (await store.get(`pending/${key}.json`))) || {};
@@ -637,6 +638,7 @@ export async function runLive({ gql, store, countryCode = "JP", now = Math.floor
       continue;
     }
     if (ending) doc.ended_at = now;
+    else delete doc.ended_at;   // ACTIVE に戻った
     if (!ending && now - lastActivity(ev, doc) > STALE_SEC) { stale[key] = now; continue; }   // 動きが無い ACTIVE (閉じ忘れ)
     await store.put(`events/${key}.json`, doc);
     const nSlices = sliceCount(doc);
