@@ -18,6 +18,7 @@ from spsp.tournament_utils import load_min_entrants_threshold as _load_min_entra
 from spsp.skiplog import skipped, report_skips  # noqa: E402
 from spsp.common import FORCE_WEEKEND_MIN_NENT, SMACOMI_FORCE_WEEKDAY_MAX_NENT, flag_tags, series_slug  # noqa: E402
 from spsp import derived  # noqa: E402
+from spsp.data_loader import hivee_unrated_dir  # noqa: E402
 from spsp.meta import tournament_series  # type: ignore  # noqa: E402
 from spsp.fileio import write_json_atomic  # noqa: E402
 from spsp.paths import REGION  # noqa: E402
@@ -161,6 +162,8 @@ def main(argv=None):
             continue
         ts = d.get("timestamp")
         if ts is None:
+            continue
+        if hivee_unrated_dir(attr_path.parent, d):   # 集計の開始前の Hivee の大会・下位クラス (data_loader.HIVEE_RATED_SINCE)
             continue
         tname = d.get("tournament_name") or ""
         if not tname:

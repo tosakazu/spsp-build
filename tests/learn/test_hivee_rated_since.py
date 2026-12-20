@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from spsp import data_loader as D  # noqa: E402
 
-TS = 1797000000   # 2026-12-11 22:40 JST
+TS = 1797000000   # 2026-12-11 23:40 JST
 DERIVED = {"is_1on1": True, "is_offline": True, "class_bracket": {"phase_group_ids": []}}
 
 
@@ -45,7 +45,7 @@ def main():
         _event(root / "2026/12/11/hv/Main", 100000001, source="hivee")
         orig = D.HIVEE_RATED_SINCE
         try:
-            for since, want_hivee in ((None, False), ("2026-12-12T00:00", False), ("2026-12-11T22:00", True)):
+            for since, want_hivee in ((None, False), ("2026-12-11T23:41", False), ("2026-12-11T23:00", True)):
                 D.HIVEE_RATED_SINCE = since
                 ts = _load(root)
                 assert (100000001 in ts) is want_hivee, since
@@ -54,6 +54,25 @@ def main():
                 pairs = {(m.winner_id, m.loser_id) for m in ts[1].matches}
                 assert ((104, 105) in pairs) is want_hivee, since              # the Hivee class's sets in the start.gg event
                 assert (101, 102) in pairs, since
+        finally:
+            D.HIVEE_RATED_SINCE = orig
+    # the same check for the scripts that walk attr.json themselves (the tournament list, series)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "events"
+        _event(root / "2026/12/11/sgg/Singles", 1, class_from_hivee=True)
+        _event(root / "2026/12/11/hv/Main", 100000001, source="hivee")
+        v = root / "2026/12/11/sgg/Singles/class_phases/B_virtual"
+        a = json.loads((v / "attr.json").read_text()); a["timestamp"] = TS + 2; (v / "attr.json").write_text(json.dumps(a))
+        orig = D.HIVEE_RATED_SINCE
+        try:
+            D.HIVEE_RATED_SINCE = None
+            assert D.hivee_unrated_dir(v, a) and D.hivee_unrated_dir(root / "2026/12/11/hv/Main", {"source": "hivee", "timestamp": TS})
+            assert not D.hivee_unrated_dir(root / "2026/12/11/sgg/Singles", {"timestamp": TS})
+            # the class goes by its parent's start (TS), not its own (TS + 2)
+            D.HIVEE_RATED_SINCE = "2026-12-11T23:40:01"
+            assert D.hivee_unrated_dir(v, a)
+            D.HIVEE_RATED_SINCE = "2026-12-11T23:40:00"
+            assert not D.hivee_unrated_dir(v, a)
         finally:
             D.HIVEE_RATED_SINCE = orig
     print('test_hivee_rated_since: all assertions passed')

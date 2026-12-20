@@ -37,20 +37,39 @@ from spsp import guests as _guests  # noqa: E402
 HIVEE_RATED_SINCE: str | None = os.environ.get('SPSP_HIVEE_RATED_SINCE') or None
 
 
-def hivee_rated_since_ts() -> int | None:
-    if not HIVEE_RATED_SINCE:
-        return None
+def _parse_jst(s: str) -> int:
     import datetime as _dt
-    d = _dt.datetime.fromisoformat(HIVEE_RATED_SINCE)
+    d = _dt.datetime.fromisoformat(s)
     if d.tzinfo is None:
         d = d.replace(tzinfo=_dt.timezone(_dt.timedelta(hours=9)))
     return int(d.timestamp())
+
+
+if HIVEE_RATED_SINCE:
+    _parse_jst(HIVEE_RATED_SINCE)   # 書式の誤りは import の時点で止める (Hivee の大会を読んだときではなく)
+
+
+def hivee_rated_since_ts() -> int | None:
+    return _parse_jst(HIVEE_RATED_SINCE) if HIVEE_RATED_SINCE else None
 
 
 def hivee_unrated(ts: int | None) -> bool:
     """Hivee の大会 (開始 ts) を、まだ集計に入れないか。"""
     since = hivee_rated_since_ts()
     return since is None or ts is None or ts < since
+
+
+def hivee_unrated_dir(event_dir: Path, attr: dict) -> bool:
+    """この大会ディレクトリが、まだ集計に入れない Hivee の大会か (本戦: attr の source == "hivee"、
+    下位クラス: class_phases/<クラス>_virtual/hivee.json)。下位クラスは本戦 (親) の開始で判定する
+    (仮想大会の timestamp は親 + クラス番号の数秒ずれ。本戦に足す試合 (class_matches.json) と揃える)。
+    大会一覧 (build_tournaments_index)・シリーズ (build_series_json) も同じ判定を使う。"""
+    if attr.get("source") == "hivee":
+        return hivee_unrated(attr.get("timestamp"))
+    if not (event_dir / "hivee.json").exists():
+        return False
+    parent = _load_json(event_dir.parent.parent / "attr.json") if event_dir.parent.name == "class_phases" else None
+    return hivee_unrated((parent or attr).get("timestamp"))
 _legacy_order_cache = None
 
 
@@ -269,7 +288,7 @@ def iter_tournaments(
         if ts is None:
             continue
         # Hivee の大会・下位クラス (仮想大会) で、集計の開始 (HIVEE_RATED_SINCE) より前のもの
-        if (attr.get("source") == "hivee" or "hivee.json" in filenames) and hivee_unrated(ts):
+        if (attr.get("source") == "hivee" or "hivee.json" in filenames) and hivee_unrated_dir(event_dir, attr):
             continue
         if since_ts is not None and ts < since_ts:
             continue
