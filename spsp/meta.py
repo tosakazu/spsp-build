@@ -114,6 +114,13 @@ def load_event_seeds(event_path: str) -> dict[int, int]:
         return {}
 
 
+def tournament_url(url: str | None) -> str | None:
+    """大会ページの URL。attr.json の url は start.gg の中のパスで、start.gg 以外で開かれた大会 (Hivee) は絶対 URL。"""
+    if not url:
+        return None
+    return url if url.startswith("https://") else f"https://www.start.gg{url}"
+
+
 def resolve_completion_flags(gf_missing_base: bool, no_champion: bool, event_id, awaiting_ids) -> tuple[bool, bool]:
     """未完了 (is_gf_missing) と再開待ち (is_awaiting_resume) の決定。
 
@@ -179,7 +186,7 @@ def build_tournament_metadata(all_tournaments, *, tournament_display_name,
     _awaiting_ids = _load_awaiting()
     for t in all_tournaments:
         tname, ename, nent_attr = _disp_by_path[t.event_path]
-        # attr.json から url (= start.gg tournament path) と has_gf_recorded を読む
+        # attr.json から url (= start.gg tournament path。start.gg 以外の大会は絶対 URL) と has_gf_recorded を読む
         _cur = derived.load(t.event_path)
         _nm = _cur['names']
         try:
@@ -277,7 +284,7 @@ def build_tournament_metadata(all_tournaments, *, tournament_display_name,
             'is_class_virtual': is_class_virtual,  # クラス bracket virtual sub-tournament
             'parent_event_id': parent_eid,         # virtual のみ: 親 event id (matches lookup 用)
             'class_letter': class_letter,          # virtual と、名前にクラスの字がある単独の下位クラス大会: B/C/D/E
-            'startgg_url': f"https://www.start.gg{_startgg_url_path}" if _startgg_url_path else None,
+            'startgg_url': tournament_url(_startgg_url_path),
             'is_gf_missing': _is_gf_missing,       # nent>=8 で GF 試合が start.gg 側で欠損 → 集計除外
             'has_gf_recorded': _has_gf_recorded,   # 生フラグ (= attr.json 由来, 未マークは None)
             'is_small': nent < min_entrants_for_ranking,  # 参加者少: ランキング集計対象外 (一覧には残す)

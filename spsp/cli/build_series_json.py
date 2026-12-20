@@ -25,6 +25,7 @@ from spsp.skiplog import skipped, report_skips  # noqa: E402
 # シリーズ名・コミュニティ・名前の印・中止/テストの判定は smash_database (scripts/<地域>/) が定義元。derive.py が評価して
 # 各イベントの derived.json (naming.series_event) と region_rules.json に書いたものを読む (ビルドは地域のコードを読まない)。
 from spsp import derived  # noqa: E402
+from spsp.data_loader import hivee_unrated_dir  # noqa: E402
 from spsp.fileio import write_json_atomic  # noqa: E402
 from spsp.common import series_slug  # noqa: E402
 REGION_COUNTRY_CODES = frozenset(derived.region_rules()["country_codes"])
@@ -96,6 +97,8 @@ def main(argv=None):
             continue
         ts = d.get("timestamp")
         if ts is None:
+            continue
+        if hivee_unrated_dir(attr_path.parent, d):   # 集計の開始前の Hivee の大会・下位クラス (data_loader.HIVEE_RATED_SINCE)
             continue
         tname = d.get("tournament_name") or ""
         if not tname:

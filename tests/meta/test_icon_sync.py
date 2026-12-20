@@ -52,7 +52,7 @@ def url(t, name):
 
 def run(r2, d, answers, now=None):
     """answers: URL → 'ok' か失敗の理由。"""
-    def fetch_one(session, u, thumbs_only):
+    def fetch_one(session, u, thumbs_only, hivee=False):
         a = answers[u]
         return (b'body-' + u.encode(), b'thumb', None) if a == 'ok' else (None, None, a)
     argv = ['x', '--index', str(Path(d, 'tournament_images.jsonl')), '--dest', 'r2:b/na', '--thumbs-only']
