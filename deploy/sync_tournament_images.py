@@ -63,6 +63,9 @@ EVENTS = 'events.json'
 FAILED = 'failed.json'
 RETRY_DAYS = 7   # 同じ URL で 403/404/410 だった大会を、次に試すまでの日数
 THUMB_PX = 96    # 表示は 40〜48px。高解像度の画面で 2 倍
+MAX_BYTES = 10 * 1024 * 1024   # これより大きい画像は取らない (細工した巨大ファイルでビルドを止めさせない)
+HIVEE_ID_BASE = 100_000_000   # Hivee (hivee.jp) の大会 ID (smash_database の hivee_events.ID_BASE)。これ以上は Hivee の大会
+HIVEE_PX = 512                # Hivee の大会のアイコンは、この大きさまでの WebP に描き直してから置く
 BATCH = 200   # この件数ごとに R2 へ送り、対応表を書く (途中で止まっても送った分は残る)
 
 
@@ -116,7 +119,12 @@ def put_text(dest: str, name: str, text: str, tmp: Path, headers: list[str], wha
 
 # 同じ URL で試しても変わらない失敗 (覚えておいて RETRY_DAYS 日は試さない)
 def permanent(reason: str | None) -> bool:
-    return bool(reason) and (reason in ('HTTP 403', 'HTTP 404', 'HTTP 410') or reason.startswith('縮小版を作れない'))
+    return bool(reason) and (reason in ('HTTP 403', 'HTTP 404', 'HTTP 410', '大きすぎる', 'リダイレクト')
+                             or reason.startswith('縮小版を作れない') or reason.startswith('画像として読めない'))
+
+
+def is_hivee(tid: int) -> bool:
+    return int(tid) >= HIVEE_ID_BASE
 
 
 def recently_failed(failed: dict, tid: int, url: str, now: dt.datetime) -> bool:
@@ -143,16 +151,27 @@ def list_hashed(dest: str) -> set[str]:
     return {f"h/{l.strip()}" for l in p.stdout.splitlines() if l.strip()}
 
 
-def download(session: requests.Session, url: str) -> tuple[bytes | None, str | None]:
-    """(中身, None) か (None, 失敗の理由)。"""
+def download(session: requests.Session, url: str, follow: bool = True) -> tuple[bytes | None, str | None]:
+    """(中身, None) か (None, 失敗の理由)。MAX_BYTES を超えるものは途中でやめる。
+    follow=False (Hivee の大会): リダイレクトを追わない (主催者が決める URL から別の場所を読みに行かせない)。"""
     reason = '?'
     for attempt in range(3):
         try:
-            r = session.get(url, timeout=60)
-            if r.status_code == 200 and r.content:
-                return r.content, None
-            if r.status_code in (403, 404, 410):
-                return None, f"HTTP {r.status_code}"
+            with session.get(url, timeout=60, stream=True, allow_redirects=follow) as r:
+                if r.is_redirect:
+                    return None, 'リダイレクト'
+                if r.status_code in (403, 404, 410):
+                    return None, f"HTTP {r.status_code}"
+                if r.status_code == 200:
+                    if int(r.headers.get('Content-Length') or 0) > MAX_BYTES:
+                        return None, '大きすぎる'
+                    buf = bytearray()
+                    for chunk in r.iter_content(65536):
+                        buf += chunk
+                        if len(buf) > MAX_BYTES:
+                            return None, '大きすぎる'
+                    if buf:
+                        return bytes(buf), None
             reason = f"HTTP {r.status_code}"
         except requests.RequestException as e:
             reason = type(e).__name__
@@ -160,9 +179,17 @@ def download(session: requests.Session, url: str) -> tuple[bytes | None, str | N
     return None, reason
 
 
-def fetch_one(session: requests.Session, url: str, thumbs_only: bool) -> tuple[bytes | None, bytes | None, str | None]:
-    """(元画像, 縮小版 (thumbs_only のときだけ), 失敗の理由)。縮小版も並列の中で作る (北米の初回は 10 万枚を超える)。"""
-    body, reason = download(session, url)
+def fetch_one(session: requests.Session, url: str, thumbs_only: bool, hivee: bool = False
+              ) -> tuple[bytes | None, bytes | None, str | None]:
+    """(元画像, 縮小版 (thumbs_only のときだけ), 失敗の理由)。縮小版も並列の中で作る (北米の初回は 10 万枚を超える)。
+    hivee: Hivee の大会 (アイコンの URL は Hivee のコミュニティの主催者が決める)。取ったものをそのまま置かず、画像として
+    読めたものだけを WebP に描き直して元画像の代わりにする (SVG・HTML などを data.spsp.games から配信させない)。"""
+    body, reason = download(session, url, follow=not hivee)
+    if body is not None and hivee:
+        try:
+            body = redraw(body)
+        except Exception as e:
+            return None, None, f"画像として読めない ({type(e).__name__})"
     if body is None or not thumbs_only:
         return body, None, reason
     try:
@@ -179,6 +206,23 @@ def write_manifest(manifest: dict, dest: str, tmp: Path) -> None:
 def thumb_of(file: str) -> str:
     """h/<MD5>.<ext> → t/<MD5>.webp"""
     return 't/' + os.path.splitext(file[2:])[0] + '.webp'
+
+
+def redraw(body: bytes, px: int = HIVEE_PX) -> bytes:
+    """画像を長い辺 px までの WebP に描き直す (PNG・JPEG・GIF・WebP だけ。それ以外は例外)。"""
+    from PIL import Image
+    import io
+    with Image.open(io.BytesIO(body)) as im:
+        if im.format not in ('PNG', 'JPEG', 'GIF', 'WEBP'):
+            raise ValueError(im.format)
+        if im.width * im.height > 40_000_000:      # 縦横の大きさだけ大きい細工した画像 (展開でメモリを使い切らせない)
+            raise ValueError('too many pixels')
+        im.seek(0)
+        im = im.convert('RGBA')
+        im.thumbnail((px, px), Image.LANCZOS)
+        out = io.BytesIO()
+        im.save(out, 'WEBP', quality=85, method=4)
+        return out.getvalue()
 
 
 def make_thumb(body: bytes) -> bytes:
@@ -331,7 +375,7 @@ def main() -> int:
             stage = Path(tmp) / 'h'
             stage.mkdir()
             with ThreadPoolExecutor(max_workers=args.workers) as ex:
-                results = list(ex.map(lambda it: fetch_one(session, it[1], args.thumbs_only), batch))
+                results = list(ex.map(lambda it: fetch_one(session, it[1], args.thumbs_only, is_hivee(it[0])), batch))
             new_rows, staged = {}, 0
             for (tid, url), (body, thumb, reason) in zip(batch, results):
                 if body is None:
@@ -340,7 +384,7 @@ def main() -> int:
                         failed_memo[str(tid)] = {'src': src_name(url), 'reason': reason, 'at': now.isoformat(timespec='seconds')}
                     continue
                 failed_memo.pop(str(tid), None)
-                ext = os.path.splitext(src_name(url))[1].lower() or '.img'
+                ext = '.webp' if is_hivee(tid) else (os.path.splitext(src_name(url))[1].lower() or '.img')   # Hivee は描き直した WebP
                 file = f"h/{hashlib.md5(body).hexdigest()}{ext}"
                 # thumbs_only は縮小版の名前 (拡張子なしの MD5) で重複を見る
                 key = os.path.splitext(file)[0] if args.thumbs_only else file
