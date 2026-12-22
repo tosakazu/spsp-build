@@ -31,10 +31,11 @@ from spsp import derived  # noqa: E402
 from spsp import guests as _guests  # noqa: E402
 
 # Hivee (hivee.jp) で開かれた大会と下位クラス (smash_database の hivee_events.py が書く、2026-12〜) を集計に入れ始める日時 (JST)。
-# これより前に始まった大会は読み込まない (ランキングにも表示にも入らない)。None = まだ入れない (告知前)。
+# これより前に始まった大会は読み込まない (ランキングにも表示にも入らない)。None = まだ入れない。
+# 2026-12-22 0:00 (JST) から (ユーザー判断 12-21)。
 # 印は本戦が attr.json の source == "hivee"、下位クラスが class_phases/<クラス>_virtual/hivee.json。
 # SPSP_HIVEE_RATED_SINCE=YYYY-MM-DDTHH:MM で変えられる (検証用)
-HIVEE_RATED_SINCE: str | None = os.environ.get('SPSP_HIVEE_RATED_SINCE') or None
+HIVEE_RATED_SINCE: str | None = os.environ.get('SPSP_HIVEE_RATED_SINCE') or '2026-12-22T00:00'
 
 
 def _parse_jst(s: str) -> int:
