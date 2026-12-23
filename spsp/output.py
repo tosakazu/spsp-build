@@ -1892,8 +1892,11 @@ def build_and_write_all_player_records(
         )
         peak_ranks, peak_ranks_1y = _build_peak_ranks_pair(
             ens_rank, tj_rank, bt_rank, history, peak_alltime_max_days)
+        # 実績の「現在値」はページに出る順位・レベル (総合評価カスケード) で。以前は旧方式の tj_level / ens_rank を渡していて、
+        # 順位評価だけ高い選手に、一度も達していないレベルの実績が付いていた (2026-12-24)
+        ach_lv, ach_rank = overlay.current_level_rank(uid) if overlay is not None else (tj_level, ens_rank)
         ach = build_achievements(
-            uid, ens_rank, tj_level, history, tournament_entries,
+            uid, ach_rank, ach_lv, history, tournament_entries,
             player_max_uf_ach, player_max_spr_ach, player_max_losers_run,
             player_tour_count_2024, player_match_count_2024,
             player_win_count_2024, player_vs_opp_count,
