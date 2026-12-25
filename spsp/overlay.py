@@ -973,6 +973,14 @@ class V4Overlay:
         self._tournament = None
         self.meta = transform_meta
 
+    def current_level_rank(self, uid: int) -> tuple:
+        """今のレベルと総合順位 (ページに出る値 = 総合評価カスケード)。(lv, rank)、圏外は (0, None)。
+        build 側の tjpr_levels / ensemble_ranks は順位評価だけで決めた旧方式の値なので、ページの表示と違う。"""
+        v = self._cascade_latest.get(str(uid))
+        if v is None:
+            return 0, None
+        return v[0], self.player.rank_tables['ensemble_ranks'].get(0, {}).get(uid)
+
     def note_final_ranks(self, slim_final: dict) -> None:
         rk = slim_final.get('ranks') or {}
         self.final_ranks[str(slim_final.get('user_id'))] = {

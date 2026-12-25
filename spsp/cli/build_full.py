@@ -593,6 +593,9 @@ def run_prod_build_with_v4_inject(inter: dict, out_dir: Path, eval_date: dt.date
         'peak180_at_day': inter['peak180_at_day'],
         'snap_days': inter['snap_days'],
         'measured_at_day': inter['measured_at_day'],
+        # 学習中に追跡した過去最高 (順位・ティア)。実績 (build_achievements) が使う。2026-12-24 まで入れ忘れていて、実績だけ
+        # グリッドの点 (週次〜四半期) しか見ておらず、ページの過去最高順位 (overlay は追跡値を見る) より低い実績が出ていた
+        'peak_track': inter['peak_track'],
         'pt_at_time': inter.pop('_pt_at_time', None),  # 大会ページ毎大会厳密アンカー
         # 学習側で増分計算した大会ごとの順位変動。build が配列の表にして inject の方を差し替えるので、inter からは外す
         # (残すと元の dict が書き出しの間ずっと残っていた。V4Overlay も読まない)
