@@ -92,8 +92,20 @@ def tournament_parent_event_id(event_path: str) -> int | None:
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def _merged_uids() -> dict[int, int]:
+    """{旧 uid: 統合先 uid} (連鎖は解決済み)。apply_user_merges と同じ表。"""
+    from spsp import derived
+    from spsp.data_loader import _resolve_merge_chains   # data_loader ↔ meta の循環を避けて中で読む
+    return _resolve_merge_chains(derived.load_user_merges())
+
+
 def load_event_seeds(event_path: str) -> dict[int, int]:
-    """seeds.json から {user_id: seed_num} を返す。実際に start.gg で使われたシード。"""
+    """seeds.json から {user_id: seed_num} を返す。実際に start.gg で使われたシード。
+
+    順位と試合は apply_user_merges で統合先の uid になっているので、ここも統合先の uid に直す (直さないと旧アカウントで
+    出た大会の SPR・UF が空欄になる)。旧と新の両方が居たら新本人のシードを優先。
+    """
     sp = Path(event_path) / "seeds.json"
     if not sp.exists():
         # 古い大会 (2019 年頃まで) には無いのが普通なので、読めない件とは分けて数える
@@ -108,6 +120,10 @@ def load_event_seeds(event_path: str) -> dict[int, int]:
             uid = it.get("user_id"); sn = it.get("seed_num")
             if uid is None or sn is None: continue
             out[int(uid)] = int(sn)
+        merges = _merged_uids()
+        for uid in [u for u in out if u in merges]:
+            sn = out.pop(uid)
+            out.setdefault(merges[uid], sn)
         return out
     except Exception as e:
         skipped('seeds.json が読めない', f'{event_path}: {e}')
